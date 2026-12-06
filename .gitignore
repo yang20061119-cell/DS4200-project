@@ -1,0 +1,23 @@
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.DS_Store
+.idea/
+.vscode/
+
+# Official trip files are downloaded at runtime. The CSV is over GitHub's 100 MB limit.
+data/*.csv
+data/*.zip
+data/*.partial
+!data/.gitkeep
+
+.env
+.streamlit/secrets.toml
+*.pem
+credentials.json
+secrets.toml
