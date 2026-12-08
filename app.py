@@ -3,6 +3,18 @@ from pathlib import Path
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+from chart_utils import (
+    PLOTLY_CONFIG,
+    average_trips_by_weekday_hour,
+    busiest_average_cell,
+    fmt_hour,
+    heatmap_figure,
+    net_flow_figure,
+    rider_hour_figure,
+    rider_share_by_hour,
+    station_flow_records,
+    stations_matching,
+)
 from data_utils import load_trips
 from download_data import ensure_month
 
@@ -91,43 +103,33 @@ fig.update_layout(
     xaxis_title='Trip starts',
     yaxis_title='',
 )
-st.plotly_chart(fig, width='stretch')
+st.plotly_chart(fig, width='stretch', config=PLOTLY_CONFIG)
 st.caption('These counts are recorded departures, not dock capacity or how many bikes are there right now.')
 
 st.subheader('2 · When do riders use Bluebikes?')
-st.markdown('Each cell is the number of trips that started on that weekday and hour. Darker blue means more trips.')
-weekday_order = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
-visible_days = [day for day in weekday_order if day in set(df['weekday'])]
-heat = df.groupby(['weekday','hour'], as_index=False).size().rename(columns={'size': 'Trips'})
-pivot = (
-    heat.pivot(index='weekday', columns='hour', values='Trips')
-    .reindex(index=visible_days, columns=range(24))
-    .fillna(0)
-)
-fig = px.imshow(
-    pivot,
-    labels={'x': 'Hour of day (0–23)', 'y': 'Day of week', 'color': 'Trip starts'},
-    aspect='auto',
-    color_continuous_scale='Blues',
-    title='Trip starts by weekday and hour',
-)
-fig.update_traces(hovertemplate='%{y} at %{x}:00<br>Trip starts: %{z:,.0f}<extra></extra>')
-fig.update_layout(height=420, margin=dict(l=0, r=10, t=50, b=20))
-fig.update_xaxes(dtick=1)
-st.plotly_chart(fig, width='stretch')
-busiest = heat.loc[heat['Trips'].idxmax()]
-day_coverage = df.groupby('weekday')['date'].nunique()
-coverage_note = ', '.join(f"{day} × {int(day_coverage[day])}" for day in visible_days if day in day_coverage.index)
-st.caption(
-    f"Busiest cell in this selection: {busiest['weekday']} at {int(busiest['hour']):02d}:00 "
-    f"({int(busiest['Trips']):,} trip starts). "
-    f"This is a total, not a per-day average. Dates included: {coverage_note}."
-)
+st.markdown('Each cell is the average number of trips that started on that weekday and hour. Darker blue means more trips.')
+averages, day_counts = average_trips_by_weekday_hour(df, months=list(selected_months), day_groups=list(periods))
+fig = heatmap_figure(averages)
+st.plotly_chart(fig, width='stretch', config=PLOTLY_CONFIG)
+busiest = busiest_average_cell(averages)
+coverage_note = ', '.join(f"{day} × {int(day_counts[day])}" for day in day_counts.index)
+if busiest is None:
+    st.caption('No weekday and hour cells are available for this selection.')
+else:
+    busy_day, busy_hour, busy_avg = busiest
+    st.caption(
+        f"Busiest hour: {busy_day} at {fmt_hour(busy_hour)}, with {busy_avg:,.1f} "
+        f"trips on an average {busy_day}. "
+        'The busiest cell is chosen from the unrounded averages. '
+        'Each average divides by the calendar dates of that weekday in the selected months '
+        f"({coverage_note}), so five Thursdays are not treated as busier than four Mondays."
+    )
 
 st.subheader('3 · How do members and casual riders differ?')
 st.markdown(
     '**Member** trips use a pass. **Casual** trips are single rides or day passes. '
-    'Blue is member and orange is casual in both charts. The left chart is how many trips; the right chart is a typical trip length.'
+    'Blue is member and orange is casual. The left chart is how many trips; the right chart is a typical trip length. '
+    'The line chart is the share of each group’s own trips by hour.'
 )
 left, right = st.columns(2)
 counts = (
@@ -143,7 +145,7 @@ fig = px.bar(
 )
 fig.update_traces(texttemplate='%{text:,}', textposition='outside', cliponaxis=False)
 fig.update_layout(showlegend=False, yaxis_range=[0, max(counts['Trips'].max() * 1.18, 1)])
-left.plotly_chart(fig, width='stretch')
+left.plotly_chart(fig, width='stretch', config=PLOTLY_CONFIG)
 med = (
     df.groupby('member_casual')['duration_min'].median().round(1)
     .rename('Median minutes').reset_index()
@@ -157,7 +159,13 @@ fig = px.bar(
 )
 fig.update_traces(texttemplate='%{text:.1f}', textposition='outside', cliponaxis=False)
 fig.update_layout(showlegend=False, yaxis_range=[0, max(med['Median minutes'].max() * 1.25, 1)])
-right.plotly_chart(fig, width='stretch')
+right.plotly_chart(fig, width='stretch', config=PLOTLY_CONFIG)
+shares = rider_share_by_hour(df)
+st.plotly_chart(rider_hour_figure(shares), width='stretch', config=PLOTLY_CONFIG)
+st.caption(
+    "Each line is the share of that group's own trips that start in each hour, including hours with zero trips. "
+    'A smaller group is not flattened by the larger one. This is when trips start, not how many unique people ride.'
+)
 member_n = int(counts.loc[counts['member_casual'] == 'member', 'Trips'].sum()) if (counts['member_casual'] == 'member').any() else 0
 casual_n = int(counts.loc[counts['member_casual'] == 'casual', 'Trips'].sum()) if (counts['member_casual'] == 'casual').any() else 0
 med_map = dict(zip(med['member_casual'], med['Median minutes']))
@@ -171,7 +179,7 @@ st.caption(
 )
 
 st.subheader('4 · Where are those stations?')
-st.markdown('Circle size and color both show how many trips start at that station. Hover a circle to read the station name.')
+st.markdown('Circle size and color both show how many trips start at that station. Tap or hover a circle to see the station name.')
 if {'start_lat','start_lng'}.issubset(df.columns):
     coords = df.dropna(subset=['start_lat','start_lng']).copy()
     coords = coords[coords['start_lat'].between(41.5, 43) & coords['start_lng'].between(-72, -69)]
@@ -197,7 +205,7 @@ if {'start_lat','start_lng'}.issubset(df.columns):
             labels={'trips': 'Trip starts'},
         )
         fig.update_layout(height=560, margin=dict(l=0, r=0, t=50, b=0))
-        st.plotly_chart(fig, width='stretch')
+        st.plotly_chart(fig, width='stretch', config=PLOTLY_CONFIG)
         st.caption(
             f"{len(coords):,} stations with coordinates in Greater Boston. "
             'The map shows where trips begin. It does not show live bike or dock availability.'
@@ -206,6 +214,25 @@ if {'start_lat','start_lng'}.issubset(df.columns):
         st.info('No usable station coordinates in the selected records.')
 else:
     st.info('Station coordinates are not present in these files, so the map is hidden.')
+
+st.subheader('5 · Which stations lose bikes?')
+st.markdown(
+    'Each bar is trips that **ended** at a station minus trips that **started** there. '
+    'A negative number means more bikes left than arrived, so the station drains unless crews refill it.'
+)
+flow, flow_summary = station_flow_records(df)
+st.plotly_chart(net_flow_figure(flow), width='stretch', config=PLOTLY_CONFIG)
+st.caption(
+    'Net flow is trips in minus trips out, and only trips with both a start station and an end station are counted. '
+    f"{flow_summary['excluded_trips']:,} trips in this selection are left out because a station name is missing. "
+    'This is not live bike availability, and it does not include bikes moved by rebalancing crews.'
+)
+st.markdown('**Brigham Circle and Longwood stations**')
+focus = stations_matching(flow, ['Brigham', 'Longwood'])
+if focus.empty:
+    st.info('No Brigham Circle or Longwood stations are in this selection.')
+else:
+    st.dataframe(focus, width='stretch', height='content')
 
 with st.expander('Data quality, sources & limitations'):
     st.write(
@@ -217,9 +244,10 @@ with st.expander('Data quality, sources & limitations'):
         f"Missing start or end time: {audit['missing_timestamps']:,} · "
         f"Duration under 1 minute or over 24 hours: {audit['invalid_duration']:,} · "
         f"Missing start station: {audit['missing_start_station']:,} · "
+        f"Missing end station: {audit['missing_end_station']:,} · "
         f"Unrecognized rider type: {audit['unrecognized_rider_type']:,}"
     )
-    st.write('A row can fail more than one check, so those issue counts can overlap. The “rows removed” total counts each dropped row once, including duplicate ride IDs.')
+    st.write('A row can fail more than one check, so those issue counts can overlap. The “rows removed” total counts each dropped row once, including duplicate ride IDs. Trips that only lack an end station stay in the other charts. Net flow counts a trip only when both the start and end station names are present.')
     st.write('This is observational trip-history data. It does not establish why people ride or reveal individual demographics. Only the imported months are represented.')
     st.markdown('**Source:** [Bluebikes official system data](https://bluebikes.com/system-data). The project is independent and not endorsed by Boston Bikes.')
     st.write('Partner outreach: Boston Bikes was contacted; no response reported. User feedback and any later partner involvement should be documented accurately.')

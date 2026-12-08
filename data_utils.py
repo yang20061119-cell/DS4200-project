@@ -25,6 +25,9 @@ def load_trips(paths: list[str | Path]) -> tuple[pd.DataFrame, dict]:
     df['duration_min'] = (df['ended_at'] - df['started_at']).dt.total_seconds() / 60
     df['member_casual'] = df['member_casual'].astype('string').str.strip().str.lower()
     df['start_station_name'] = df['start_station_name'].astype('string').str.strip()
+    if 'end_station_name' in df.columns:
+        df['end_station_name'] = df['end_station_name'].astype('string').str.strip()
+        df.loc[df['end_station_name'] == '', 'end_station_name'] = pd.NA
     duplicate_ids = 0
     if 'ride_id' in df.columns:
         duplicate_ids = int(df['ride_id'].duplicated().sum())
@@ -35,6 +38,10 @@ def load_trips(paths: list[str | Path]) -> tuple[pd.DataFrame, dict]:
     missing_timestamps = int((~has_times).sum())
     invalid_duration = int((has_times & ~df['duration_min'].between(1, 1440, inclusive='both')).sum())
     missing_start_station = int((df['start_station_name'].isna() | (df['start_station_name'] == '')).sum())
+    if 'end_station_name' in df.columns:
+        missing_end_station = int(df['end_station_name'].isna().sum())
+    else:
+        missing_end_station = 0
     unrecognized_rider = int((~df['member_casual'].isin(['member', 'casual'])).sum())
     valid = (has_times
              & df['duration_min'].between(1, 1440, inclusive='both')
@@ -58,6 +65,7 @@ def load_trips(paths: list[str | Path]) -> tuple[pd.DataFrame, dict]:
         'missing_timestamps': missing_timestamps,
         'invalid_duration': invalid_duration,
         'missing_start_station': missing_start_station,
+        'missing_end_station': missing_end_station,
         'unrecognized_rider_type': unrecognized_rider,
     }
     return df, audit

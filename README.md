@@ -54,11 +54,12 @@ git push -u origin main
 ## Features
 
 1. Top 12 starting stations (horizontal bar chart).
-2. Weekday × hour heatmap (trip-start counts).
-3. Member vs casual trip counts and median duration.
-4. Optional map where coordinates are included.
-5. Sidebar filters for months, rider type, and weekday/weekend.
-6. Clean-data audit and a CSV export of filtered daily totals.
+2. Weekday × hour heatmap of **average trips per day**. Each cell is the number of trip starts at that weekday and hour, divided by how many times that weekday occurs in the selected months. The busiest cell is chosen from the unrounded average. Only the selected day types are shown. Hour labels use 12am–9pm ticks.
+3. Member vs casual trip counts, median duration, and an hourly comparison. The line chart is each group's share of its own trips, for all 24 hours, so the smaller casual group is not flattened.
+4. Optional map where coordinates are included. Tap or hover a circle for the station name.
+5. Station net flow: trips that ended at a station minus trips that started there. A table lists stations whose names contain Brigham or Longwood.
+6. Sidebar filters for months, rider type, and weekday/weekend.
+7. Clean-data audit and a CSV export of filtered daily totals.
 
 ## Parallel tasks
 
@@ -81,7 +82,9 @@ Record: participant code (no personal identifiers), task success, confusion, and
 - Uses **public Bluebikes trip-history** data, not live station availability.
 - A trip is one record, not a unique rider.
 - Filtering out bad or extreme records can change the summary; review the audit.
-- Heatmap shows absolute volume; unequal month/day coverage affects comparison.
+- The heatmap average uses calendar dates in the selected months, not only dates that happen to have trips. A weekday with no rides still counts in the denominator. Rider-type filters change the numerator only.
+- Net flow counts a trip only when both the start and end station names are present. Trips missing an end station are left out of both arrivals and departures. A negative value means more recorded trips left than arrived. It does not include bikes moved by rebalancing crews, and it is not the number of bikes at the dock.
+- The hourly rider comparison is a share of each group's own trips. It does not show which group took more trips at that hour.
 - Boston Bikes was contacted but no response was reported; no formal partnership claimed.
 - Check current semester's official rubric and deadlines; this starter does not certify course compliance.
 
